@@ -3,6 +3,7 @@ import copy
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -27,6 +28,44 @@ def chained(receipt):
 
 
 class RefereeBoundaryTests(unittest.TestCase):
+    compound = ("def helper : Nat := 1\n"
+                "theorem checked (p q : Prop) (h : p ↔ q) : p = q")
+
+    def test_helper_report_alone_cannot_count_for_terminal_theorem(self):
+        with patch.object(referee, "_run_fast", return_value=(
+                0, "'helper' does not depend on any axioms\n")):
+            row = referee.classify("compound", self.compound, "exact propext h")
+        self.assertEqual(row["statement_declaration"], "checked")
+        self.assertEqual(row["verdict"], referee.V.BUILD_ERROR)
+        self.assertEqual(row["axiom_evidence"], "NOT_OBSERVED")
+
+    @unittest.skipUnless(shutil.which("lean"), "pinned Lean required for elaboration")
+    def test_compiler_binds_terminal_theorem_and_its_actual_axioms(self):
+        row = referee.classify("compound", self.compound, "exact propext h")
+        self.assertEqual(row["verdict"], referee.V.PROOF_ACCEPTED, row["build_tail"])
+        self.assertEqual(row["statement_declaration"], "checked")
+        self.assertEqual(row["axioms"], ["propext"])
+
+    @unittest.skipUnless(shutil.which("lean"), "pinned Lean required for elaboration")
+    def test_scoped_and_qualified_target(self):
+        header = ("namespace Fixture\nnamespace Closed\ndef helper := 1\nend Closed\n"
+                  "section Hypotheses\nvariable (p : Prop)\n"
+                  "theorem Nested.checked' : p → p")
+        row = referee.classify("scoped", header, "exact fun h => h")
+        self.assertEqual(row["verdict"], referee.V.PROOF_ACCEPTED, row["build_tail"])
+        self.assertEqual(row["statement_declaration"], "Fixture.Nested.checked'")
+        self.assertEqual(row["axioms"], [])
+
+    @unittest.skipUnless(shutil.which("lean"), "pinned Lean required for elaboration")
+    def test_compiler_rejects_mismatch_even_with_valid_helper_report(self):
+        # Simulate an unsupported header spelling by returning a valid but
+        # incorrect candidate. Only the proof's native name can disprove it.
+        with patch.object(referee, "_stmt_name", return_value="helper"):
+            row = referee.classify("mismatch", self.compound, "exact propext h")
+        self.assertEqual(row["verdict"], referee.V.BUILD_ERROR)
+        self.assertNotEqual(row["build_exit_code"], 0)
+        self.assertEqual(row["axiom_evidence"], "NOT_OBSERVED")
+
     def test_explicit_empty_target_report_is_observed(self):
         self.assertEqual(referee._parse_axioms(GOOD, "target"), set())
 
