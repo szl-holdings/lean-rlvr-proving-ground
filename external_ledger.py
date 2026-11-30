@@ -11,7 +11,8 @@ the form '-- name = source with year' directly above the hypotheses that
 carry them. This auditor enforces the pattern: every ledger entry needs a
 citable source with a year, bare axiom/constant/opaque declarations are
 violations (they are also forbidden by the CI axiom gate), and the
-non-provenance disclosure must be present.
+non-provenance disclosure must be present. Block comments are stripped
+before parsing so prose about axioms is never mistaken for declarations.
 """
 from __future__ import annotations
 
@@ -41,6 +42,25 @@ class LedgerAudit:
     receipt: dict = field(default_factory=dict)
 
 
+def _strip_block_comments(source: str) -> str:
+    """Drop /- ... -/ blocks (including /-- docstrings) line-wise."""
+    out = []
+    depth = 0
+    for line in source.splitlines():
+        stripped = line.strip()
+        if depth == 0 and stripped.startswith("/-"):
+            depth = 1
+            if "-/" in stripped:
+                depth = 0
+            continue
+        if depth:
+            if "-/" in stripped:
+                depth = 0
+            continue
+        out.append(line)
+    return "\n".join(out)
+
+
 def parse_ledger(source: str) -> list:
     """Parse a Lean ledger file into entries.
 
@@ -50,7 +70,8 @@ def parse_ledger(source: str) -> list:
        so the audit fails on them (also forbidden by the CI axiom gate).
     """
     entries = []
-    for line in source.splitlines():
+    code = _strip_block_comments(source)
+    for line in code.splitlines():
         stripped = line.strip()
         if stripped.startswith("--"):
             m = LEDGER_RE.match(stripped)
@@ -70,7 +91,10 @@ def audit_ledger(source: str, *, path: str = "external/External.lean") -> Ledger
     entries = parse_ledger(source)
     violations = []
     for e in entries:
-        if not e.citation:
+        if e.kind == "external":
+            violations.append("forbidden declaration " + e.name +
+                              " (axiom/constant/opaque; use hypothesis form)")
+        elif not e.citation:
             violations.append("entry " + e.name + " lacks a citation")
         elif not re.search(r"\d{4}", e.citation):
             violations.append("entry " + e.name + " citation lacks a year")
