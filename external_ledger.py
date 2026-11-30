@@ -8,6 +8,7 @@ discloses: 'The repository does not prove the cited theorems.'
 
 This auditor enforces the pattern for the estate: every external axiom/constant
 must carry a citation docstring, and the ledger must disclose non-provenance.
+Bare (uncited) declarations are captured as violations, not silently skipped.
 """
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 DISCLOSURE = "The repository does not prove the cited theorems."
+DECL_RE = re.compile(r"^(?:axiom|constant|opaque)\s+([A-Za-z_][A-Za-z0-9_']*)")
 
 
 @dataclass
@@ -36,32 +38,34 @@ class LedgerAudit:
 
 
 def parse_ledger(source: str) -> list:
-    """Parse a Lean ledger file into entries with docstring citations."""
+    """Parse a Lean ledger file into entries.
+
+    Every axiom/constant/opaque declaration is captured. A declaration counts
+    as cited only when a docstring block ends within three lines above it.
+    Bare declarations enter with citation=None and fail the audit.
+    """
     entries = []
-    decl_re = re.compile(r"^(?:axiom|constant|opaque)\s+([A-Za-z_][A-Za-z0-9_']*)",
-                          re.MULTILINE)
     lines = source.splitlines()
-    i = 0
-    while i < len(lines):
-        stripped = lines[i].strip()
+    doc_end = None
+    doc_text = None
+    for idx, line in enumerate(lines):
+        stripped = line.strip()
         if stripped.startswith("/--"):
-            j = i
+            j = idx
             while j < len(lines) and "-/" not in lines[j]:
                 j += 1
             if j < len(lines):
-                doc_lines = lines[i:j + 1]
-                rest = "\n".join(lines[j + 1:j + 4])
-                m = decl_re.search(rest)
-                if m:
-                    doc_text = " ".join(
-                        ln.strip().lstrip("/--").rstrip("-/").strip()
-                        for ln in doc_lines)
-                    doc_text = doc_text.strip().strip("/").strip()
-                    entries.append(LedgerEntry(name=m.group(1), kind="external",
-                                                citation=doc_text or None))
-                i = j + 1
+                raw = " ".join(lines[idx:j + 1])
+                raw = raw.replace("/--", " ").replace("-/", " ")
+                doc_text = " ".join(raw.split()) or None
+                doc_end = j
                 continue
-        i += 1
+        m = DECL_RE.match(stripped)
+        if m:
+            cited = (doc_text is not None and doc_end is not None
+                     and 0 < idx - doc_end <= 3)
+            entries.append(LedgerEntry(name=m.group(1), kind="external",
+                                        citation=doc_text if cited else None))
     return entries
 
 
