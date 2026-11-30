@@ -21,9 +21,14 @@ ABSTAIN_FORBIDDEN_RE = re.compile(r"\b(?:sorry|axiom|native_decide)\b", re.I)
 SORRY_RE = re.compile(r"(?<![\w'])sorry(?![\w'])")
 AXIOM_DECL_RE = re.compile(r"^\s*(?:private\s+|protected\s+|@\[[^\]]*\]\s*)*axiom\s+\w+", re.M)
 NATIVE_DECIDE_RE = re.compile(r"\bnative_decide\b")
-STMT_NAME_RE = re.compile(r"^\s*(?:@\[[^\]]*\]\s*)?(?:private\s+|protected\s+)?(?:theorem|lemma|abbrev|def|instance|opaque)\s+([A-Za-z_][A-Za-z0-9_.!?']*)")
+LEAN_NAME = r"[A-Za-z_][A-Za-z0-9_!?']*(?:\.[A-Za-z_][A-Za-z0-9_!?']*)*"
+STMT_NAME_RE = re.compile(
+    r"^\s*(?:@\[[^\]]*\]\s*|(?:private|protected|noncomputable)\s+)*"
+    r"(?:theorem|lemma|abbrev|def|instance|opaque)\s+(" + LEAN_NAME + r")"
+)
+SCOPE_RE = re.compile(r"^\s*(namespace|section|end)\b(?:\s+(" + LEAN_NAME + r"))?")
 AXIOM_REPORT_RE = re.compile(
-    r"'([^'\r\n]+)'\s+(?:does not depend on any axioms|depends on axioms:\s*\[([^\]]*)\])"
+    r"'(" + LEAN_NAME + r")'\s+(?:does not depend on any axioms|depends on axioms:\s*\[([^\]]*)\])"
 )
 MAX_INPUT_BYTES = 128 * 1024
 VALIDATION_LEVEL = "ELABORATION_WITH_TARGET_AXIOM_REPORT"
@@ -47,11 +52,27 @@ def _thm_name(probe_id: str) -> str:
 
 
 def _stmt_name(statement: str) -> str:
+    """Propose the terminal header's full name; Lean checks it in the proof."""
+    scopes = []
+    target = ""
     for line in statement.splitlines():
+        scope = SCOPE_RE.match(line)
+        if scope:
+            command, name = scope.groups()
+            if command == "end":
+                if scopes:
+                    scopes.pop()
+            else:
+                scopes.append(name if command == "namespace" else None)
+            continue
         match = STMT_NAME_RE.match(line)
         if match:
-            return match.group(1)
-    return ""
+            name = match.group(1)
+            if name.startswith("_root_."):
+                target = name.removeprefix("_root_.")
+            else:
+                target = ".".join([part for part in scopes if part] + [name])
+    return target
 
 
 def splice(probe_id: str, statement: str, attempt: str) -> str:
@@ -59,8 +80,11 @@ def splice(probe_id: str, statement: str, attempt: str) -> str:
     name = _stmt_name(statement) or _thm_name(probe_id)
     body = "\n".join(("  " + line) if line.strip() else line for line in attempt.splitlines())
     # Do not interpolate arbitrary identifiers into a comment delimiter.
+    # Lean expands decl_name% inside this proof. A mistaken lexical guess must
+    # fail elaboration even if another declaration has a valid axiom report.
     return ("/- SZL proving-ground probe " + _thm_name(probe_id) + " -/\n"
-            + statement + " := by\n" + body + "\n\n#print axioms " + name + "\n")
+            + statement + " := by\n  guard_expr decl_name% = `" + name + "\n"
+            + body + "\n\n#print axioms _root_." + name + "\n")
 
 
 def _parse_axioms(output: str, target_name: str) -> set[str]:
