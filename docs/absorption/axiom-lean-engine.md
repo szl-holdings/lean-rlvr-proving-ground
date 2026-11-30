@@ -10,12 +10,15 @@ Zero source code copied. Patterns absorbed, AxiomMath cited throughout:
    messages: reimplemented stdlib-only in axle_bridge.py, fail-closed.
 2. Shareable verification receipts (share_url + request_id): carried through
    into the append-only sha256-chained receipt ledger.
-3. Conditional-formalization doctrine (erh-totally-real external.lean):
-   external/External.lean declares each external input next to its exact
-   citation; public theorems take them as explicit hypotheses; the file
-   discloses that the repository does not prove the cited theorems.
-4. external_ledger.py audits that doctrine mechanically (citation present,
-   year present, disclosure present), emitting a receipt.
+3. Conditional-formalization doctrine (erh-totally-real external.lean),
+   rendered estate-conformantly in external/External.lean: the estate axiom
+   gate (fail-closed, kernel-verified, never weakens) forbids axiom and
+   constant declarations in tracked files, so each external input enters as
+   an EXPLICIT hypothesis of the delta theorem with its citation in the
+   ledger comments directly above, and the axiom histogram stays within
+   {propext, Classical.choice, Quot.sound}.
+4. external_ledger.py audits the doctrine mechanically (citation + year +
+   disclosure), emitting a receipt.
 
 The three citations carried in the ledger are the exact three published
 theorems AxiomMath/erh-totally-real conditions on, verified against the

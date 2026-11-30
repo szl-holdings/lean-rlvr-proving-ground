@@ -104,7 +104,7 @@ class ExternalLedgerTests(unittest.TestCase):
         self.assertTrue(any("sneaky" in v for v in audit.violations))
 
     def test_audit_red_on_missing_disclosure(self):
-        bad = "/-- Some Author, \"Some Paper\", 2020, Theorem 1.1. -/\nconstant ok1 : Prop"
+        bad = "-- ok1 = A. Author, Some Paper, 2020, Theorem 1.1"
         audit = external_ledger.audit_ledger(bad)
         self.assertFalse(audit.ok)
         self.assertTrue(any("disclosure" in v for v in audit.violations))
