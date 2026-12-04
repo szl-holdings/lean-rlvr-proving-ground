@@ -1,0 +1,7 @@
+ℹ [2/3] Built ReplayProbe (5.5s)
+info: ReplayProbe.lean:10:0: 'no_axiom' does not depend on any axioms
+info: ReplayProbe.lean:11:0: 'quot_use' depends on axioms: [Quot.sound]
+info: ReplayProbe.lean:12:0: 'choice_use' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: ReplayProbe.lean:13:0: 'all_three' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: ReplayProbe.lean:14:0: 'é_probe' does not depend on any axioms
+Build completed successfully (3 jobs).

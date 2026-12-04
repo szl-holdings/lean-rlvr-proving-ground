@@ -1,0 +1,74 @@
+{
+ "schema": "szl-replay-real-grammar/v1",
+ "lap": "G347 ou-worker-image-validation",
+ "seat": "ouroboros",
+ "host": "betterwithage (proving54 Windows laptop)",
+ "toolchain": "leanprover/lean4:v4.35.0",
+ "lean_version": "Lean (version 4.35.0, x86_64-w64-windows-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)",
+ "checker": "leanchecker, built into the Lean toolchain since v4.28.0 (lean4checker repository deprecated upstream)",
+ "commands": {
+  "build": [
+   "lake",
+   "build",
+   "ReplayProbe"
+  ],
+  "checker": [
+   "lake",
+   "env",
+   "leanchecker",
+   "ReplayProbe"
+  ],
+  "version": [
+   "lean",
+   "--version"
+  ]
+ },
+ "workspace": "minimal core-only Lean project (no Mathlib), toolchain pinned by lean-toolchain to the same leanprover/lean4:v4.35.0 as this repository",
+ "fixture_sha256": {
+  "lake_build_confirmed.txt": "45acee508b1629ec1cbdd746f3a57ea905ae7eb8be01e125ed8c1b2bb709b8e9",
+  "lake_build_clean.txt": "9b4f0a38d7ce9d015fa5c799d07c68dbcfff1ffd088ca8f617fd2de41412c41d",
+  "lake_build_failed.txt": "0d499316db1064e0e372f10f2676ed15c1c57ca1eee43eee4d12c70467ca8bc4"
+ },
+ "runs": {
+  "confirm_channel": {
+   "file": "lake_build_confirmed.txt",
+   "probe_source": "/- SZL G347 real-grammar probe (confirm channel): core-only, pinned leanprover/lean4:v4.35.0. -/\ntheorem no_axiom : 1 + 1 = 2 := rfl\ntheorem quot_use {a : Type} (r : a -> a -> Prop) (x y : a) (h : r x y) : Quot.mk r x = Quot.mk r y := Quot.sound h\ntheorem choice_use (p : Prop) : Or p (Not p) := Classical.em p\ntheorem all_three {a : Type} (r : a -> a -> Prop) (x y : a) (f g : a -> a) (hf : forall z, f z = g z) : Or (Quot.mk r x = Quot.mk r y) (f = g) :=\n  match Classical.em (r x y) with\n  | Or.inl hh => Or.inl (Quot.sound hh)\n  | Or.inr _ => Or.inr (funext hf)\ntheorem é_probe : 2 + 2 = 4 := rfl\n#print axioms no_axiom\n#print axioms quot_use\n#print axioms choice_use\n#print axioms all_three\n#print axioms é_probe\n",
+   "probe_sha256": "3e04147d44798452737cf2a7c4daae49ed044cf1d292d06684f172d129c7a38d",
+   "captured_utc": "2026-12-04T17:28:32.320269+00:00",
+   "build_returncode": 0,
+   "checker_returncode": 0,
+   "checker_stdout": "",
+   "checker_stderr": ""
+  },
+  "clean_with_sorry": {
+   "file": "lake_build_clean.txt",
+   "probe_source": "/- SZL G347 real-grammar probe: core-only, pinned leanprover/lean4:v4.35.0. -/\ntheorem no_axiom : 1 + 1 = 2 := rfl\ntheorem quot_use {a : Type} (r : a -> a -> Prop) (x y : a) (h : r x y) : Quot.mk r x = Quot.mk r y := Quot.sound h\ntheorem choice_use (p : Prop) : Or p (Not p) := Classical.em p\ntheorem all_three {a : Type} (r : a -> a -> Prop) (x y : a) (f g : a -> a) (hf : forall z, f z = g z) : Or (Quot.mk r x = Quot.mk r y) (f = g) :=\n  match Classical.em (r x y) with\n  | Or.inl hh => Or.inl (Quot.sound hh)\n  | Or.inr _ => Or.inr (funext hf)\ntheorem é_probe : 2 + 2 = 4 := rfl\ntheorem sorry_use : 3 = 3 := sorry\n#print axioms no_axiom\n#print axioms quot_use\n#print axioms choice_use\n#print axioms all_three\n#print axioms é_probe\n#print axioms sorry_use\n",
+   "probe_sha256": "0adaf50b412553948678f2fce7377f6e3ba7d966666c89aa07b9d6fb954e12ec",
+   "captured_utc": "2026-12-04T17:26:55.060913+00:00",
+   "build_returncode": 0,
+   "checker_returncode": 0,
+   "checker_stdout": "",
+   "checker_stderr": ""
+  },
+  "failed_build": {
+   "file": "lake_build_failed.txt",
+   "probe_source": "/- SZL G347 real-grammar probe: core-only, pinned leanprover/lean4:v4.35.0. -/\ntheorem no_axiom : 1 + 1 = 2 := rfl\ntheorem propext_use {a b : Type} (f g : a -> b) (h : forall x, f x = g x) : f = g := funext h\ntheorem choice_use (p : Prop) : p \\/ ~p := Classical.em p\ntheorem quot_use {a : Type} (r : a -> a -> Prop) (x y : a) (h : r x y) : Quot.mk r x = Quot.mk r y := Quot.sound h\ntheorem all_three {a : Type} (r : a -> a -> Prop) (x y : a) (h : r x y) (f g : a -> a) (hf : forall z, f z = g z) : Quot.mk r x = Quot.mk r y \\/ f = g :=\n  match Classical.em (r x y) with\n  | Or.inl hh => Or.inl (Quot.sound hh)\n  | Or.inr _ => Or.inr (funext hf)\ntheorem «e_u00e9_probe» : 2 + 2 = 4 := rfl\ntheorem sorry_use : 3 = 3 := sorry\n#print axioms no_axiom\n#print axioms propext_use\n#print axioms choice_use\n#print axioms quot_use\n#print axioms all_three\n#print axioms e_u00e9_probe\n#print axioms sorry_use\n",
+   "probe_sha256": "5892c9a51a9ae6d16bfe43c5abafd121d178c6abd5995babc3c9080df9eeb79e",
+   "captured_utc": "2026-12-04T17:24:46.427037+00:00",
+   "build_returncode": 1,
+   "checker_returncode": 1,
+   "checker_stdout": "",
+   "checker_stderr": "uncaught exception: Could not find any oleans for: ReplayProbe\n"
+  }
+ },
+ "grammar_findings": [
+  "Grammar validated exactly as parsed: 'NAME' does not depend on any axioms, and 'NAME' depends on axioms: [a, b] (single-quoted names, comma-space separated list, no trailing period).",
+  "leanchecker (built into the v4.35.0 toolchain) exits 0 SILENT on success; the per-declaration axiom report channel is the lake build output's #print axioms info lines, the same channel referee.py parses.",
+  "Fail-closed on elaboration failure: a declaration whose proof fails to elaborate reports depends on axioms: [sorryAx] (measured: choice_use after a syntax error).",
+  "Fail-closed without artifacts: leanchecker with no built oleans exits 1 with 'uncaught exception: Could not find any oleans for: <Module>'.",
+  "Measured axiom facts on v4.35.0 core: Classical.em depends on [propext, Classical.choice, Quot.sound]; core funext depends on [Quot.sound] (not propext).",
+  "Disclosed drift, no behavior change in this PR: declaration names outside referee.LEAN_NAME (for example the unicode identifier é_probe) are skipped by the replay parser. The replay verdict stays sound because the target's own transitive axiom report must equal the receipt-bound axioms, but the environment sweep misses skipped lines. A fail-closed tightening on unparsed axiom-looking lines is proposed as a follow-up for owner adjudication."
+ ],
+ "scope": "Grammar validation on the exact pinned toolchain leanprover/lean4:v4.35.0 in a minimal core-only workspace on the proving54 Windows laptop. NOT an end-to-end worker-image integration run: no bwrap isolation, no Mathlib lane (same-toolchain inference only), and no receipt from the live referee pipeline was replayed. Green CI is not owner approval.",
+ "captured_utc": "2026-12-04T17:28:32.320269+00:00"
+}
