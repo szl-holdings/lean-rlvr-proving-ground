@@ -239,3 +239,34 @@ training authority**, cryptographic signing, independent Lean checking, or
 runtime/production readiness. The existing Forge launch contract still owns
 reviewed rights, immutable Hub dataset/student pins, minimum corpus, sealed
 holdout, cost approval, and any subsequent local training or HF publication.
+
+
+## Independent replay control (lean4checker): proposed, not yet landed
+
+The assurance boundary above names independent checking (for example
+lean4checker) as a separate required control. replay_check.py is the additive,
+propose-only implementation of that control:
+
+- Input is one PROOF_ACCEPTED lake-lane observation receipt plus the trusted
+  statement and attempt strings supplied by the controller. The module
+  re-derives the spliced source, hash-matches every binding (statement_sha256,
+  attempt_sha256, spliced_source_sha256), checks the toolchain pin, then
+  replays the built module environment through a controller-supplied checker
+  callable and parses per-declaration axiom lines in the same format Lean
+  prints for #print axioms.
+- Confirmation requires the target's replayed axiom set to equal the
+  receipt-bound axioms AND the union of all axioms reported anywhere in the
+  environment to stay within the trusted base (propext, Classical.choice,
+  Quot.sound). sorryAx anywhere in the environment is a rejection: a hidden
+  sorry cannot pass replay even when the target report is clean.
+
+lean4checker replay is an independent required control and is NOT established
+as an end-to-end control by this change. CI tests use fixtures and mock
+checker output only; the fixture grammar is synthetic and must be validated
+against real lean4checker output on the pinned worker image before replay
+receipts are treated as integration evidence. Replay does not re-admit an
+attempt, change referee verdicts or rewards, prove statement correctness or
+semantic alignment with the intended theorem, validate the
+trusted-statement/splicing/admission process, or establish soundness of Lean,
+lean4checker, the toolchain or the worker. Any missing, malformed, mismatched
+or failed replay check is REPLAY_REJECTED.
