@@ -23,6 +23,25 @@ from typing import Any, Optional
 DEFAULT_BASE_URL = os.environ.get("AXLE_API_URL", "https://axle.axiommath.ai")
 DEFAULT_ENVIRONMENT = os.environ.get("SZL_AXLE_ENV", "lean-4.36.0")
 
+# AxiomMath axiom-lean-engine v1.10.0 (released 2026-12-02, MIT) documents
+# these hosted environment names: the default lean-4.36.0 plus Mathlib,
+# ClusterAlgebras and Stacks (both added in v1.10.0), CSLib, Physlib and
+# PrimeGapsLib. Names are recorded exactly as documented upstream; exact
+# service identifiers are confirmed at the first keyed smoke test. Until
+# then this constant is documentation only: verification behavior is
+# unchanged and stays fail-closed (no key or unreachable service ->
+# VerificationUnavailable, never a fabricated okay).
+SUPPORTED_ENVIRONMENT_NAMES: tuple = (
+    "lean-4.36.0",  # default environment (SZL_AXLE_ENV)
+    "Mathlib",
+    "ClusterAlgebras",  # added in v1.10.0
+    "Stacks",          # added in v1.10.0
+    "CSLib",
+    "Physlib",
+    "PrimeGapsLib",
+)
+
+
 
 class VerificationUnavailable(RuntimeError):
     """Raised when verification cannot run: no key, unreachable service, bad response."""
