@@ -112,3 +112,39 @@ class ExternalLedgerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class EnvironmentPinTests(unittest.TestCase):
+    """axiom-lean-engine v1.10.0 environment-name pin (keyless, doc-only)."""
+
+    def test_supported_environment_names_documented(self):
+        names = axle_bridge.SUPPORTED_ENVIRONMENT_NAMES
+        self.assertIn("lean-4.36.0", names)
+        for required in ("Mathlib", "ClusterAlgebras", "Stacks",
+                         "CSLib", "Physlib", "PrimeGapsLib"):
+            self.assertIn(required, names)
+
+
+
+class LiveApiDriftTests(unittest.TestCase):
+    """2026-12-04 keyed smoke test measured: live endpoint is /api/v1/* and
+    user_error responses carry no okay boolean. Both handled fail-closed."""
+
+    def test_verify_proof_uses_api_v1_prefix(self):
+        seen = {}
+        def fake(req, timeout=None):
+            seen["url"] = req.full_url
+            return FakeResponse({"okay": True})
+        with mock.patch.object(axle_bridge.urllib.request, "urlopen", fake):
+            r = axle_bridge.verify_proof("theorem t : True := sorry",
+                                        "theorem t : True := trivial",
+                                        api_key="k")
+        self.assertTrue(r.okay)
+        self.assertIn("/api/v1/verify_proof", seen["url"])
+
+    def test_fail_closed_on_user_error(self):
+        def fake(req, timeout=None):
+            return FakeResponse({"user_error": "failed to compile"})
+        with mock.patch.object(axle_bridge.urllib.request, "urlopen", fake):
+            with self.assertRaises(axle_bridge.VerificationUnavailable):
+                axle_bridge.verify_proof("s", "p", api_key="k")
+
