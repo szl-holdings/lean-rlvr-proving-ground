@@ -5,6 +5,8 @@ github.com/AxiomMath/axiom-lean-engine, arXiv 2606.26442) and the hosted AXLE
 service (axle.axiommath.ai): statement + candidate proof + pinned environment
 -> verified boolean with structured messages and a shareable receipt.
 
+Live endpoint contract measured by the 2026-12-04 keyed smoke test:
+hosted paths are /api/v1/<tool> (the Nov-30 /v1/<tool> assumption drifted).
 Estate doctrine, unchanged: fail-closed. No API key or unreachable service
 means UNAVAILABLE, never a fabricated okay. Receipts are append-only and
 sha256-chained before any green verdict is claimed.
@@ -95,7 +97,7 @@ def verify_proof(formal_statement: str, content: str,
     """Verify a candidate Lean proof against its formal statement in a pinned environment."""
     payload = {"formal_statement": formal_statement, "content": content,
                "environment": environment}
-    data = _post("/v1/verify_proof", payload, api_key=api_key, base_url=base_url,
+    data = _post("/api/v1/verify_proof", payload, api_key=api_key, base_url=base_url,
                  timeout=timeout)
     return _parse(data)
 
@@ -105,12 +107,19 @@ def check(content: str, environment: str = DEFAULT_ENVIRONMENT, *,
           timeout: float = 120.0) -> VerifyResult:
     """Check Lean code for errors (sorry/axiom findings arrive as warnings)."""
     payload = {"content": content, "environment": environment}
-    data = _post("/v1/check", payload, api_key=api_key, base_url=base_url,
+    data = _post("/api/v1/check", payload, api_key=api_key, base_url=base_url,
                  timeout=timeout)
     return _parse(data)
 
 
 def _parse(data: dict) -> VerifyResult:
+    if data.get("user_error"):
+        # Live-service contract (measured 2026-12-04 keyed smoke test): a
+        # user_error response carries no okay boolean; fail closed, never
+        # guess a verdict.
+        raise VerificationUnavailable(
+            "AXLE user_error (bad request or uncompilable input): "
+            + str(data["user_error"])[:300])
     okay = data.get("okay")
     if not isinstance(okay, bool):
         raise VerificationUnavailable("AXLE response missing boolean okay; fail-closed")
