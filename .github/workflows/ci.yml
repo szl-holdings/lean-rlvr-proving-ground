@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Install elan + pinned Lean toolchain
         run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/v4.2.4/elan-init.sh | sh -s -- -y --default-toolchain none
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/v4.2.4/elan_init.sh | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
       - name: Kernel-check seed probes (lake build)
         run: lake build
@@ -24,6 +24,8 @@ jobs:
         run: python3 .github/scripts/lean_axiom_gate.py .
       - name: Referee self-test (fail-closed)
         run: python3 selftest.py
+      - name: Replay gate fixture tests (fail-closed; REAL v4.35.0 grammar + synthetic fixtures)
+        run: python3 -B -m unittest discover -s tests -p 'test_replay_check*.py' -v
       - name: Test chain-gate failure propagation with synthetic receipts
         run: python3 -B -m unittest discover -s tests -p 'test_ci_contract.py' -v
       - name: Target-bound proof and review-corpus regressions
@@ -91,7 +93,7 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - name: Install elan + pinned Lean toolchain
         run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/v4.2.4/elan-init.sh | sh -s -- -y --default-toolchain none
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/v4.2.4/elan_init.sh | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
       - name: Build the pinned read-only Mathlib workspace (network at setup only)
         run: ./worker/setup_mathlib_workspace.sh "$RUNNER_TEMP/mathlib-ws"
