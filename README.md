@@ -270,3 +270,36 @@ semantic alignment with the intended theorem, validate the
 trusted-statement/splicing/admission process, or establish soundness of Lean,
 lean4checker, the toolchain or the worker. Any missing, malformed, mismatched
 or failed replay check is REPLAY_REJECTED.
+
+### Real-grammar validation of the replay parser (measured 2026-12-04)
+
+The fixture grammar above is no longer only synthetic: it has been measured
+against the real pinned toolchain. On 2026-12-04, on the proving54 Windows
+laptop (host betterwithage, elan default leanprover/lean4:v4.35.0, the same
+pin this repository carries), a minimal core-only Lean workspace was built
+with `lake build ReplayProbe` and checked with the toolchain's built-in
+`leanchecker` (the separate lean4checker repository is deprecated upstream;
+since Lean v4.28.0 the checker ships inside the toolchain and
+`lake env leanchecker <Module>` runs it). Verbatim captures, command
+lines, sha256 provenance and findings live in
+`fixtures/replay_real_grammar/v4_35_0_core/`, and
+`tests/test_replay_check_real_grammar.py` replays them through the same
+fail-closed parser, unchanged.
+
+Measured findings: the real `#print axioms` grammar matches the parser
+exactly (`'NAME' depends on axioms: [a, b]` and `'NAME' does not depend on
+any axioms`, single-quoted, no trailing period); `leanchecker` exits 0
+silently on success, so the axiom report channel is the build output the
+referee already parses; a declaration whose proof fails to elaborate reports
+`[sorryAx]` (fail-closed); `leanchecker` without built oleans exits 1 and
+refuses (fail-closed). One disclosed drift, intentionally not changed here:
+declaration names outside `referee.LEAN_NAME` (for example the unicode
+identifier `é_probe`) are skipped by the parser. The replay verdict remains
+sound because the target's own transitive axiom report must equal the
+receipt-bound axioms, but the environment sweep misses those lines; a
+fail-closed tightening is proposed as a follow-up for owner adjudication.
+
+This is grammar validation on the exact pinned toolchain in a core-only
+workspace. It is NOT an end-to-end worker-image integration run: no bwrap
+isolation, no Mathlib lane, and no receipt from the live referee pipeline
+was replayed. Green CI is not owner approval.

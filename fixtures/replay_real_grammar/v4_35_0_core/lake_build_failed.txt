@@ -1,0 +1,19 @@
+✖ [2/3] Building ReplayProbe (7.4s)
+trace: .> LEAN_PATH=C:\SZL\edge-debug\g347_ws\.lake\build\lib\lean c:\Users\steph\.elan\toolchains\leanprover--lean4---v4.35.0\bin\lean.exe C:\SZL\edge-debug\g347_ws\ReplayProbe.lean -o C:\SZL\edge-debug\g347_ws\.lake\build\lib\lean\ReplayProbe.olean -i C:\SZL\edge-debug\g347_ws\.lake\build\lib\lean\ReplayProbe.ilean -c C:\SZL\edge-debug\g347_ws\.lake\build\ir\ReplayProbe.c --setup C:\SZL\edge-debug\g347_ws\.lake\build\ir\ReplayProbe.setup.json --json
+error: ReplayProbe.lean:4:36: unexpected token '~'; expected term
+warning: ReplayProbe.lean:6:61: Variable name `h` is not explicitly referenced.
+
+Hint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:
+  [apply] _h
+
+Note: This linter can be disabled with `set_option linter.unusedVariables false`
+warning: ReplayProbe.lean:11:8: declaration uses `sorry`
+info: ReplayProbe.lean:12:0: 'no_axiom' does not depend on any axioms
+info: ReplayProbe.lean:13:0: 'propext_use' depends on axioms: [Quot.sound]
+info: ReplayProbe.lean:14:0: 'choice_use' depends on axioms: [sorryAx]
+info: ReplayProbe.lean:15:0: 'quot_use' depends on axioms: [Quot.sound]
+info: ReplayProbe.lean:16:0: 'all_three' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: ReplayProbe.lean:17:0: 'e_u00e9_probe' does not depend on any axioms
+info: ReplayProbe.lean:18:0: 'sorry_use' depends on axioms: [sorryAx]
+Some required targets logged failures:
+- ReplayProbe

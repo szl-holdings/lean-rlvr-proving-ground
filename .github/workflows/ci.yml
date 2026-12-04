@@ -24,6 +24,8 @@ jobs:
         run: python3 .github/scripts/lean_axiom_gate.py .
       - name: Referee self-test (fail-closed)
         run: python3 selftest.py
+      - name: Replay gate fixture tests (fail-closed; REAL v4.35.0 grammar + synthetic fixtures)
+        run: python3 -B -m unittest discover -s tests -p 'test_replay_check*.py' -v
       - name: Test chain-gate failure propagation with synthetic receipts
         run: python3 -B -m unittest discover -s tests -p 'test_ci_contract.py' -v
       - name: Target-bound proof and review-corpus regressions
