@@ -1,0 +1,4 @@
+FixturesPrint.lean:5:8: warning: declaration uses `sorry`
+'two_eq' does not depend on any axioms
+'cl_em' depends on axioms: [propext, Classical.choice, Quot.sound]
+'sneaky' depends on axioms: [sorryAx]

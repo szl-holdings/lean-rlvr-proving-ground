@@ -241,7 +241,7 @@ reviewed rights, immutable Hub dataset/student pins, minimum corpus, sealed
 holdout, cost approval, and any subsequent local training or HF publication.
 
 
-## Independent replay control (lean4checker): proposed, not yet landed
+## Independent replay control (lean4checker): landed propose-only, integration evidence NOT established
 
 The assurance boundary above names independent checking (for example
 lean4checker) as a separate required control. replay_check.py is the additive,
@@ -303,3 +303,26 @@ This is grammar validation on the exact pinned toolchain in a core-only
 workspace. It is NOT an end-to-end worker-image integration run: no bwrap
 isolation, no Mathlib lane, and no receipt from the live referee pipeline
 was replayed. Green CI is not owner approval.
+
+### Real-grammar validation v1 (recorded 2026-12-04)
+
+tests/fixtures/replay_real_grammar/ holds REAL captured output, byte-pinned
+in provenance.json (tests/test_replay_real_grammar.py fails on any drift):
+
+- Real `#print axioms` output from the pinned worker toolchain
+  leanprover/lean4:v4.35.0 parses exactly under the replay gate's grammar
+  (bracket list, comma-space separation, no-axiom phrasing), and the gate
+  confirms a sorry-free environment while rejecting a hidden `sorryAx`
+  anywhere in it.
+- Real lean4checker output at its newest tag (90151c4, built under its own
+  supported pin v4.29.0-rc8) contains NO per-declaration axiom lines in any
+  mode; the gate correctly fail-closes on it.
+
+Two material gaps are recorded, NOT resolved: lean4checker at the newest tag
+does not compile under the worker pin v4.35.0 (Lean API drift in
+`addDeclCore`), and its kernel-replay output is not an axiom-line report, so
+the run_checker adapter contract needs owner adjudication before replay
+receipts count as integration evidence. The capture used a native elan
+install of the identical pinned toolchain version; the ubuntu worker image
+was not built in this capture. Until both gaps close, replay receipts stay
+unit-level evidence only.

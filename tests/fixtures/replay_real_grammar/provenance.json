@@ -1,0 +1,36 @@
+{
+  "schema": "szl-replay-real-grammar-provenance/v1",
+  "captured_date_utc": "2026-12-04",
+  "capture_environment": {
+    "platform": "windows-native elan install (x86_64-w64-windows-gnu)",
+    "lean_toolchain_pin": "leanprover/lean4:v4.35.0",
+    "lean_version_string": "Lean (version 4.35.0, x86_64-w64-windows-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)",
+    "worker_image_equivalence": "NOT_VALIDATED: Dockerfile.salad (ubuntu:24.04) pins the identical toolchain version but was not built in this capture; grammar is expected to be toolchain-determined, not OS-determined, and that expectation is itself unproven here"
+  },
+  "lean4checker": {
+    "source": "https://github.com/leanprover/lean4checker",
+    "revision": "90151c4d12922510ff90802118953adb6edcfe1d",
+    "built_under_toolchain": "leanprover/lean4:v4.29.0-rc8",
+    "build_under_worker_pin_v4350": "FAILED: Lean API drift, Lean4Checker/Replay.lean:65 addDeclCore argument mismatch (Declaration vs USize); no newer tag exists at capture time",
+    "output_note": "real lean4checker emits no per-declaration axiom lines in any mode (default, --fresh, -v); it is a kernel environment replayer, so parse_axiom_report must fail closed on its output"
+  },
+  "commands": [
+    "lake env lean --version",
+    "lake env lean FixturesPrint.lean   (theorems two_eq rfl, cl_em Classical.em, sneaky sorry + #print axioms x3)",
+    "lake env lean FixturesClean.lean  (two_eq + cl_em + #print axioms x2, sorry-free)",
+    "lake exe lean4checker Fixtures    (after lake build under v4.29.0-rc8)",
+    "lake exe lean4checker --fresh -v Fixtures"
+  ],
+  "fixtures": {
+    "print_axioms_v4350.txt": {"sha256": "cfe22a98ee94d1cc7df1b44c79f91a72168f4eb735fd319c94fc29cc830e7348", "bytes": 202, "content": "real v4.35.0 #print axioms output, includes a sorry declaration"},
+    "print_axioms_clean_v4350.txt": {"sha256": "d78322f8d9274d281b64ea0c0d978f0b7f7612df02af1f838dd68193737970ca", "bytes": 106, "content": "real v4.35.0 #print axioms output, sorry-free"},
+    "lean4checker_v429rc8_out.txt": {"sha256": "9f08bfb9283de391290bf3d18073d84dcebdc08212680bed00328824067cdd4e", "bytes": 68, "content": "real lean4checker stdout on the fixture module; kernel accepted all declarations silently"}
+  },
+  "findings": {
+    "grammar_validated": "replay_check._AXIOM_LINE_RE and _NO_AXIOM_LINE_RE parse the real pinned-toolchain v4.35.0 #print axioms output exactly, including bracket list, comma-space separation and the no-axiom phrasing",
+    "gap_1": "lean4checker at its newest tag does not build under the worker pin v4.35.0; integration evidence on the pinned image stays BLOCKED",
+    "gap_2": "real lean4checker output contains no axiom lines, so the run_checker adapter contract must be adjudicated before replay receipts count as integration evidence",
+    "gap_3": "tests/test_replay_check.py was landed by PR #40 without a ci.yml step; this change wires both replay suites into kernel-check CI"
+  },
+  "training_authority": "NONE"
+}
