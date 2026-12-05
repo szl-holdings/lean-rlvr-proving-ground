@@ -14,3 +14,7 @@ research/hard_problems/synthetic-submissions.v1.json text eol=lf
 proving54/manifest.json text eol=lf
 # The operator runner is hashed and run by Windows PowerShell 5.1; keep its bytes stable.
 proving54/operator/tick54.ps1 text eol=lf
+# Real captured checker output is byte-pinned by sha256 in provenance.json;
+# any EOL translation would break the pin on Windows checkouts.
+tests/fixtures/replay_real_grammar/** text eol=lf
+tests/fixtures/replay_real_grammar/provenance.json text eol=lf
