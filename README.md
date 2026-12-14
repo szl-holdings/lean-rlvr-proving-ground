@@ -4,6 +4,10 @@
 
 Estate artifact, fail-closed. Merge to protected mains is owner-gated. Nothing in this repo authorizes a launch.
 
+## Scope and data boundary
+
+The excerpt states no clinical scope or data-acceptance policy; non-clinical status, patient-data and PHI handling, and synthetic-only status are UNKNOWN. This fail-closed estate artifact has owner-gated merges to protected mains and does not authorize a launch. Observations carry `training_authority: NONE`; staged generations are immutable `REVIEW_REQUIRED` references, not training approval.
+
 ## Current assurance boundary: review references, not training approval
 
 `PROOF_ACCEPTED` is the legacy verdict name for **elaboration plus exactly one
@@ -148,6 +152,15 @@ trusted controller. Never calculate the trust anchor from an untrusted incoming
 ledger and immediately treat it as authorization. The source files must be local
 regular files containing bounded strict JSON/JSONL, without duplicate members,
 non-finite numbers or blank ledger rows.
+
+## What this is NOT
+
+- `PROOF_ACCEPTED` is not independent proof replay, semantic validation of an informal claim, or permission to train, publish, or execute a model.
+- References point to attempt receipts, not proof bodies; a separate replayable proof store is required before training-data promotion.
+- A temporary directory is not a security sandbox, and this patch does not qualify the referee as a hostile-code execution service. Untrusted Lean must run in an OS-isolated, credential-free worker.
+- The axiom check still reads Lean's printed report; independent checking and trusted statement comparison remain separate required controls.
+- Fast-lane observations never enter the corpus, and `admission.py` admits lake-lane receipts only. An empty eligible set is unavailable, not a pass.
+- Flagship55 records are curriculum candidates only. Running Flagship54 must not change, the private Brain graph must not be admitted to gradients, and no budget or launch gate is changed.
 
 ```sh
 python stage_review.py --ledger ledger.jsonl --ledger-sha256 <exact-file-sha256> \
