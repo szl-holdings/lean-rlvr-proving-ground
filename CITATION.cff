@@ -1,19 +1,9 @@
 cff-version: 1.2.0
-message: 
-"
-If you use this software, please cite it as below.
-"
+message: "If you use this software, please cite it as below."
 authors:
   - family-names: Lutar
     given-names: Stephen
-title: 
-"
-Lean RLVR Proving Ground
-"
+title: "Lean RLVR Proving Ground"
 type: software
 license: Apache-2.0
-repository-code: 
-"
-https://github.com/szl-holdings/
-lean-rlvr-proving-ground
-"
+repository-code: "https://github.com/szl-holdings/lean-rlvr-proving-ground"
