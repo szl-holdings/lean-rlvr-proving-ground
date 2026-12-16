@@ -19,7 +19,7 @@ whose recorded window or bootstrap time was moved
 `SESSION_BOOTSTRAP_NOT_IN_FIRST_CLOCK_HOUR`).
 
 This extends, without changing its authority, the preexisting
-[54-hour Ouroboros curriculum](https://github.com/szl-holdings/szl-gpu-bridge/blob/5d8f6034a84fe37a4116ff9d7cb4a35f7dcbe667/docs/OUROBOROS_CURRICULUM.md):
+54-hour Ouroboros curriculum (`szl-holdings/szl-gpu-bridge/blob/5d8f6034a84fe37a4116ff9d7cb4a35f7dcbe667/docs/OUROBOROS_CURRICULUM.md`, private repository; link removed):
 0–24 hours constitution/Lean, 24–48 hours code/formulas/papers, 48–54 hours
 proof and evaluation. Five **logical reviewer seats** are YACHAY (teacher),
 KHIPU (rational oracle/receipts), LUTAR (Lean proof referee), HATUN (skeptic,
