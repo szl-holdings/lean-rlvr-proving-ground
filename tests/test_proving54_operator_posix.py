@@ -347,6 +347,27 @@ class GuardAndSourceTests(unittest.TestCase):
                 self.assertEqual((rec["result"], rec["next"], code), ("SKIP_GUARD", "RETRY_THIS_HOUR", 3))
                 self.assertEqual(host.calls, [])
 
+    def test_a_clock_evidence_fault_never_stops_a_tick(self):
+        # Kimi review M2 (2026-12-28): evidence gathering must not be the
+        # reason a healthy run stops recording.
+        with tempfile.TemporaryDirectory() as temp:
+            host = FakeHost(Path(temp), firing(0))
+            fire(host)
+            host.at = firing(6)
+            host.clock = mock.Mock(side_effect=RuntimeError("no clock"))
+            code, rec = fire(host)
+            self.assertEqual((rec["result"], code), ("HOUR_RECORDED", 0))
+            self.assertIsNone(rec["clock"]["ntp_synchronized"])
+            self.assertEqual(rec["clock"]["error"], "RuntimeError: no clock")
+
+    def test_a_clock_evidence_fault_at_hour_zero_refuses_init(self):
+        with tempfile.TemporaryDirectory() as temp:
+            host = FakeHost(Path(temp), firing(0))
+            host.clock = mock.Mock(side_effect=RuntimeError("no clock"))
+            code, rec = fire(host)
+            self.assertEqual((rec["result"], rec["next"], code), ("SKIP_CLOCK_UNSYNCED", "NEEDS_OPERATOR", 19))
+            self.assertNotIn("init", host.calls)
+
     def test_any_source_doubt_is_drift(self):
         cases = {"wrong_head": dict(head="b" * 40), "dirty": dict(dirty=" M proving54/engine.py"),
                  "bad_pin": dict(pin="abc"), "no_pin": dict(pin=None)}

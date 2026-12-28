@@ -762,6 +762,21 @@ def _orphan_hour_one(root: Path, tick_at: timedelta = timedelta(hours=1, minutes
     return (root / "hours" / "hour-01.json").read_bytes()
 
 
+class ClockStepTests(unittest.TestCase):
+    def test_a_clock_stepped_back_inside_the_slot_keeps_the_run_going(self):
+        # Kimi review M1 (2026-12-28) said a backward step would end the run.
+        # The orphan now looks future-stamped, so it is kept in quarantine,
+        # and the same call records the still-open slot itself.
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "new"
+            orphan = _orphan_hour_one(root, tick_at=timedelta(hours=1, minutes=40))
+            out = pg.tick(root, AT + timedelta(hours=1, minutes=10))
+            self.assertEqual((out["hour"], out["uncommitted_hour"], out["hours_recorded"]), (1, "QUARANTINED", 2))
+            kept = list((root / "quarantine").iterdir())
+            self.assertEqual([x.read_bytes() for x in kept], [orphan])
+            self.assertEqual(pg.tick(root, AT + timedelta(hours=2, minutes=5))["hours_recorded"], 3)
+
+
 class AdoptionBoundTests(unittest.TestCase):
     """Roll-forward adopts only a receipt the engine itself would have written."""
 

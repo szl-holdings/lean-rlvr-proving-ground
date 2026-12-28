@@ -215,7 +215,7 @@ who can write the run directory looks the same as an interrupted tick's own.
 Each receipt
 includes source/previous hashes and exact named tasks, but an unsigned
 SHA-256 chain is **not proof of author identity**. Success in its
-135 regression tests (17 admission, 84 local CPU, 31 Linux runner, 3 Windows
+138 regression tests (17 admission, 85 local CPU, 33 Linux runner, 3 Windows
 runner), which CI runs on Linux and Windows, does not grant
 model deployment authority.
 
@@ -297,7 +297,8 @@ their record before measuring anything, write `RUNNER_EXCEPTION` (exit 17)
 instead of stopping silently, and flush each ledger line to disk, exiting 18
 if they cannot. The Linux runner also records each firing's NTP state, boot
 id and wall-minus-boot offset, so a reboot or a clock step between two lines
-shows. It refuses to `init` on a clock NTP has not synchronized
+shows; a fault while reading that evidence is recorded, not fatal. It
+refuses to `init` on a clock NTP has not synchronized
 (`SKIP_CLOCK_UNSYNCED`, exit 19); later hours still tick and record the state,
 so a network outage alone cannot end a run whose clock is right. Exactly one
 host and one scheduler run a window: never the laptop task and a Linux timer

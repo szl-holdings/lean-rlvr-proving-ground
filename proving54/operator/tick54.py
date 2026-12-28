@@ -195,9 +195,19 @@ def _done(rec: dict, result: str, nxt: str, code: int) -> int:
     return code
 
 
+def _clock_evidence(host) -> dict:
+    # Evidence only: a fault here must not stop a healthy run from ticking,
+    # and an unknown sync state still refuses init (synced is not True).
+    try:
+        return host.clock()
+    except Exception as exc:
+        return {"ntp_synchronized": None, "boot_id": None, "wall_minus_boot_s": None,
+                "error": f"{type(exc).__name__}: {exc}"[:500]}
+
+
 def tick_once(host, rec: dict, check: bool) -> int:
     now = host.now()
-    rec["clock"] = host.clock()
+    rec["clock"] = _clock_evidence(host)
     free, memory = host.disk_free_gb(), host.memory_available_gb()
     rec["guard"] = {"disk_free_gb": free, "memory_available_gb": memory}
     if free < DISK_FLOOR_GB or memory is None or memory < MEMORY_FLOOR_GB:
