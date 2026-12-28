@@ -665,7 +665,8 @@ class CrashSafetyTests(unittest.TestCase):
             side_effect=lambda a, b: (seen.append("replace"), real_replace(a, b)),
         ):
             pg._atomic_write(Path(temp) / "state.json", b"x")
-        self.assertEqual(seen, ["fsync", "replace"])
+        # POSIX then flushes the directory that holds the rename.
+        self.assertEqual(seen, ["fsync", "replace"] + (["fsync"] if os.name != "nt" else []))
 
     def test_init_retries_a_held_staging_rename(self):
         real = os.replace
@@ -969,6 +970,313 @@ class AdoptionDurabilityTests(unittest.TestCase):
             ) as spy:
                 pg._flush_file(target)
             self.assertEqual(spy.call_count, 1)
+
+
+def _record_flushes_and_renames():
+    """Patch fsync and replace to log (kind, path) events; POSIX /proc names each fd."""
+    events = []
+    real_fsync, real_replace = os.fsync, os.replace
+
+    def fsync(fd):
+        events.append(("fsync", os.readlink(f"/proc/self/fd/{fd}")))
+        return real_fsync(fd)
+
+    def replace(a, b):
+        events.append(("replace", str(a), str(b)))
+        return real_replace(a, b)
+
+    stack = contextlib.ExitStack()
+    stack.enter_context(mock.patch("proving54.engine.os.fsync", side_effect=fsync))
+    stack.enter_context(mock.patch("proving54.engine.os.replace", side_effect=replace))
+    return events, stack
+
+
+class DirectoryDurabilityTests(unittest.TestCase):
+    """POSIX makes a create or a rename durable only once its directory is
+    flushed. NTFS journals both, and Windows cannot fsync a directory."""
+
+    @unittest.skipUnless(os.path.exists("/proc/self/fd"), "needs /proc to name each flushed fd")
+    def test_init_flushes_staged_files_and_both_directories_around_the_rename(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve() / "new"
+            events, recording = _record_flushes_and_renames()
+            with recording:
+                pg.init_run(root, AT)
+            renames = [i for i, e in enumerate(events) if e[0] == "replace"]
+            self.assertEqual(len(renames), 1)
+            staging = Path(events[renames[0]][1])
+            self.assertEqual(Path(events[renames[0]][2]), root)
+            before = [Path(e[1]) for e in events[: renames[0]]]
+            after = [Path(e[1]) for e in events[renames[0] + 1 :]]
+            for name in ("source_registry.json", "bootstrap.json", "state.json"):
+                self.assertIn(staging / name, before)
+            self.assertEqual(before[-1], staging)
+            self.assertEqual(after, [root.parent])
+
+    @unittest.skipUnless(os.path.exists("/proc/self/fd"), "needs /proc to name each flushed fd")
+    def test_tick_flushes_each_directory_after_its_create_or_rename(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve() / "new"
+            pg.init_run(root, AT)
+            events, recording = _record_flushes_and_renames()
+            with recording:
+                pg.tick(root, AT + timedelta(minutes=5))
+            temp_state = str(root / "state.json.temporary")
+            self.assertEqual(
+                events,
+                [
+                    ("fsync", str(root / "hours" / "hour-00.json")),
+                    ("fsync", str(root / "hours")),
+                    ("fsync", temp_state),
+                    ("replace", temp_state, str(root / "state.json")),
+                    ("fsync", str(root)),
+                ],
+            )
+
+    @unittest.skipUnless(os.path.exists("/proc/self/fd"), "needs /proc to name each flushed fd")
+    def test_adoption_flushes_the_run_directory_after_its_state_commit(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve() / "new"
+            _orphan_hour_one(root)
+            events, recording = _record_flushes_and_renames()
+            with recording, self.assertRaisesRegex(pg.Hold, "SKIPPED_OR_DUPLICATE_HOUR"):
+                pg.tick(root, AT + timedelta(hours=1, minutes=35))
+            commit = events.index(
+                ("replace", str(root / "state.json.temporary"), str(root / "state.json"))
+            )
+            self.assertEqual(events[commit + 1], ("fsync", str(root)))
+
+    def test_an_unflushable_receipt_directory_holds_as_not_committed_then_is_adopted(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "new"
+            pg.init_run(root, AT)
+            pg.tick(root, AT + timedelta(minutes=5))
+            committed = (root / "state.json").read_bytes()
+            real = pg._fsync_dir
+
+            def failing(path):
+                if Path(path).name == "hours":
+                    raise OSError(5, "Input/output error")
+                return real(path)
+
+            with mock.patch.object(pg, "_fsync_dir", side_effect=failing), self.assertRaisesRegex(
+                pg.Hold, "HOUR_WRITTEN_STATE_NOT_COMMITTED"
+            ):
+                pg.tick(root, AT + timedelta(hours=1, minutes=5))
+            self.assertEqual((root / "state.json").read_bytes(), committed)
+            self.assertTrue((root / "hours" / "hour-01.json").is_file())
+            out = pg.tick(root, AT + timedelta(hours=2, minutes=5))
+            self.assertEqual((out["hour"], out["uncommitted_hour"]), (2, "ADOPTED"))
+
+    def test_a_directory_flush_is_skipped_on_windows(self):
+        # MODELED: os.name is patched; Windows CI runs the real branch below.
+        with tempfile.TemporaryDirectory() as temp, mock.patch(
+            "proving54.engine.os.name", "nt"
+        ), mock.patch("proving54.engine.os.open") as opened:
+            pg._fsync_dir(Path(temp))
+        opened.assert_not_called()
+
+    def test_a_directory_flush_really_runs_here(self):
+        with tempfile.TemporaryDirectory() as temp:
+            pg._fsync_dir(Path(temp))
+
+    @unittest.skipIf(os.name == "nt", "Windows never flushes a directory")
+    def test_a_filesystem_that_cannot_flush_directories_still_runs(self):
+        # PostgreSQL's fsync_fname_ext ignores EBADF and EINVAL on a directory
+        # (CIFS, some FUSE mounts, WSL drvfs); the run must not hold for it.
+        import errno
+        import stat
+
+        for code in (errno.EINVAL, errno.EBADF):
+            with self.subTest(errno=code), tempfile.TemporaryDirectory() as temp:
+                real = os.fsync
+
+                def fsync(fd, code=code):
+                    if stat.S_ISDIR(os.fstat(fd).st_mode):
+                        raise OSError(code, os.strerror(code))
+                    return real(fd)
+
+                root = Path(temp).resolve() / "new"
+                with mock.patch("proving54.engine.os.fsync", fsync):
+                    pg.init_run(root, AT)
+                    out = pg.tick(root, AT + timedelta(minutes=5))
+                self.assertEqual((out["hours_recorded"], out["uncommitted_hour"]), (1, "NONE"))
+
+    @unittest.skipIf(os.name == "nt", "Windows never flushes a directory")
+    def test_a_real_directory_flush_error_still_holds(self):
+        import errno
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve() / "new"
+            pg.init_run(root, AT)
+            real = os.fsync
+
+            def fsync(fd):
+                if Path(os.readlink(f"/proc/self/fd/{fd}")) == root / "hours":
+                    raise OSError(errno.EIO, "I/O error")
+                return real(fd)
+
+            if not os.path.exists("/proc/self/fd"):
+                self.skipTest("needs /proc to name each flushed fd")
+            with mock.patch("proving54.engine.os.fsync", fsync):
+                with self.assertRaises(pg.Hold) as held:
+                    pg.tick(root, AT + timedelta(minutes=5))
+            self.assertEqual(str(held.exception), "HOUR_WRITTEN_STATE_NOT_COMMITTED")
+
+
+def _held_once(source_name: str):
+    """os.replace refuses the first move of `source_name`, as a scanner would."""
+    real = os.replace
+    refused = []
+
+    def replace(a, b):
+        if Path(a).name == source_name and not refused:
+            refused.append(str(a))
+            raise PermissionError("held by another process")
+        return real(a, b)
+
+    return refused, replace
+
+
+class QuarantineTests(unittest.TestCase):
+    """A quarantine move is the only way a same-slot retry can go on, so a
+    transient hold must not cost the hour, and the moved evidence must survive
+    a power loss as well as any receipt does."""
+
+    def test_a_held_orphan_is_moved_on_retry_and_the_slot_still_records(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "new"
+            pg.init_run(root, AT)
+            pg.tick(root, AT + timedelta(minutes=5))
+            (root / "hours" / "hour-01.json").write_bytes(b"{torn")
+            refused, replace = _held_once("hour-01.json")
+            with mock.patch("proving54.engine.os.replace", side_effect=replace), mock.patch(
+                "proving54.engine.time.sleep"
+            ):
+                out = pg.tick(root, AT + timedelta(hours=1, minutes=5))
+            self.assertEqual(len(refused), 1)
+            self.assertEqual((out["hour"], out["uncommitted_hour"]), (1, "QUARANTINED"))
+            kept = list((root / "quarantine").glob("hour-01.json.*"))
+            self.assertEqual([x.read_bytes() for x in kept], [b"{torn"])
+
+    def test_a_held_leftover_state_temp_is_moved_on_retry(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "new"
+            pg.init_run(root, AT)
+            (root / "state.json.temporary").write_bytes(b"left by a killed save")
+            refused, replace = _held_once("state.json.temporary")
+            with mock.patch("proving54.engine.os.replace", side_effect=replace), mock.patch(
+                "proving54.engine.time.sleep"
+            ):
+                self.assertEqual(pg.tick(root, AT + timedelta(minutes=10))["hour"], 0)
+            self.assertEqual(len(refused), 1)
+            self.assertEqual(len(list((root / "quarantine").glob("state.json.temporary.*"))), 1)
+
+    def test_a_quarantine_that_never_frees_holds_and_keeps_the_file(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "new"
+            pg.init_run(root, AT)
+            pg.tick(root, AT + timedelta(minutes=5))
+            (root / "hours" / "hour-01.json").write_bytes(b"{torn")
+            with _failing_saves(), self.assertRaises(PermissionError):
+                pg.tick(root, AT + timedelta(hours=1, minutes=5))
+            self.assertEqual((root / "hours" / "hour-01.json").read_bytes(), b"{torn")
+            self.assertEqual(pg.status(root, AT + timedelta(hours=1, minutes=6))["hours_recorded"], 1)
+
+    @unittest.skipUnless(os.path.exists("/proc/self/fd"), "needs /proc to name each flushed fd")
+    def test_quarantine_flushes_its_folder_and_the_run_directory_after_the_move(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve() / "new"
+            pg.init_run(root, AT)
+            pg.tick(root, AT + timedelta(minutes=5))
+            (root / "hours" / "hour-01.json").write_bytes(b"{torn")
+            events, recording = _record_flushes_and_renames()
+            with recording:
+                pg.tick(root, AT + timedelta(hours=1, minutes=5))
+            moved = [i for i, e in enumerate(events) if e[0] == "replace" and "quarantine" in e[2]]
+            self.assertEqual(len(moved), 1)
+            self.assertEqual(
+                events[moved[0] + 1 : moved[0] + 3],
+                [("fsync", str(root / "quarantine")), ("fsync", str(root))],
+            )
+
+
+def _clock_at(moment: datetime):
+    return lambda: moment
+
+
+class SlotChangeTests(unittest.TestCase):
+    """The receipt is stamped with the call's start time, so a call that stalls
+    (a held file, a slow disk) must not file it once that hour is over."""
+
+    def test_a_tick_whose_slot_ends_before_the_write_holds_and_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "new"
+            pg.init_run(root, AT)
+            pg.tick(root, AT + timedelta(minutes=5))
+            committed = (root / "state.json").read_bytes()
+            with self.assertRaisesRegex(pg.Hold, "SLOT_CHANGED_BEFORE_WRITE"):
+                pg.tick(
+                    root,
+                    AT + timedelta(hours=2) - timedelta(milliseconds=1),
+                    clock=_clock_at(AT + timedelta(hours=2, milliseconds=1)),
+                )
+            self.assertFalse((root / "hours" / "hour-01.json").exists())
+            self.assertEqual((root / "state.json").read_bytes(), committed)
+
+    def test_a_clock_that_went_back_a_slot_holds_too(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "new"
+            pg.init_run(root, AT)
+            pg.tick(root, AT + timedelta(minutes=5))
+            with self.assertRaisesRegex(pg.Hold, "SLOT_CHANGED_BEFORE_WRITE"):
+                pg.tick(
+                    root,
+                    AT + timedelta(hours=1, minutes=5),
+                    clock=_clock_at(AT + timedelta(minutes=59)),
+                )
+            self.assertFalse((root / "hours" / "hour-01.json").exists())
+
+    def test_a_clock_still_inside_the_slot_records_with_the_start_time(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "new"
+            pg.init_run(root, AT)
+            start = AT + timedelta(minutes=5)
+            out = pg.tick(root, start, clock=_clock_at(start + timedelta(minutes=50)))
+            self.assertEqual(out["hour"], 0)
+            receipt = pg.strict_load((root / "hours" / "hour-00.json").read_bytes())
+            self.assertEqual(receipt["at_utc"], start.isoformat())
+
+    def test_a_slot_change_after_an_adoption_keeps_and_reports_the_adopted_hour(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "new"
+            _orphan_hour_one(root)
+            with self.assertRaisesRegex(pg.Hold, "SLOT_CHANGED_BEFORE_WRITE") as held:
+                pg.tick(
+                    root,
+                    AT + timedelta(hours=3) - timedelta(milliseconds=1),
+                    clock=_clock_at(AT + timedelta(hours=3, milliseconds=1)),
+                )
+            self.assertEqual(held.exception.adopted_hour, 1)
+            st = pg.status(root, AT + timedelta(hours=3, minutes=1))
+            self.assertEqual((st["hours_recorded"], st["recovered_hours"]), (2, [1]))
+            self.assertFalse((root / "hours" / "hour-02.json").exists())
+
+    def test_cli_tick_rechecks_the_live_clock(self):
+        from proving54 import cli
+
+        seen = {}
+
+        def fake_tick(root, now, *, clock=None):
+            seen["now"], seen["later"] = now, clock()
+            return {"state": "FAKE"}
+
+        out = io.StringIO()
+        with mock.patch.object(cli.engine, "tick", fake_tick), contextlib.redirect_stdout(out):
+            self.assertEqual(cli.main(["tick", "--run", "unused"]), 0)
+        self.assertIsNotNone(seen["later"].tzinfo)
+        self.assertLessEqual(seen["now"], seen["later"])
+        self.assertLess(seen["later"] - seen["now"], timedelta(seconds=60))
 
 
 class FinalHourTests(unittest.TestCase):
