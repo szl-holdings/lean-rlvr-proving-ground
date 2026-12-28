@@ -162,7 +162,11 @@ not filled in later; that rests on operator procedure.
 
 The single-writer lock is an OS lock (`msvcrt.locking` on Windows,
 `fcntl.flock` elsewhere) on a file that is never deleted, so a worker that
-dies releases it. A tick writes its hour file before it saves `state.json`;
+dies releases it. Each tick inside the window also sets that file's
+modification time, so its age says when a writer last held it: an age-based
+scan such as forever-home's prod probe, which reports any `*.lock` unchanged
+for 24 hours as abandoned work, sees a live run as live, and a finished one
+ages normally. A tick writes its hour file before it saves `state.json`;
 if that save fails (`HOUR_WRITTEN_STATE_NOT_COMMITTED`) or the process dies,
 the next tick inside the window adopts the uncounted hour file only when it
 is exactly the next link, written inside its own slot, for this source, and
@@ -215,7 +219,7 @@ who can write the run directory looks the same as an interrupted tick's own.
 Each receipt
 includes source/previous hashes and exact named tasks, but an unsigned
 SHA-256 chain is **not proof of author identity**. Success in its
-138 regression tests (17 admission, 85 local CPU, 33 Linux runner, 3 Windows
+140 regression tests (17 admission, 87 local CPU, 33 Linux runner, 3 Windows
 runner), which CI runs on Linux and Windows, does not grant
 model deployment authority.
 

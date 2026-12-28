@@ -7,6 +7,7 @@ from fractions import Fraction
 import io
 import json
 import os
+import time
 from pathlib import Path
 import tempfile
 import unittest
@@ -760,6 +761,34 @@ def _orphan_hour_one(root: Path, tick_at: timedelta = timedelta(hours=1, minutes
     with _failing_saves(), contextlib.suppress(pg.Hold):
         pg.tick(root, AT + tick_at)
     return (root / "hours" / "hour-01.json").read_bytes()
+
+
+class LockFreshnessTests(unittest.TestCase):
+    def test_each_tick_marks_when_a_writer_last_held_the_lock(self):
+        # forever-home's prod probe reports any *.lock unchanged for 24 h as
+        # abandoned work; a lock that only flock touches would read as stale
+        # from hour 24 of a healthy run.
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "new"
+            pg.init_run(root, AT)
+            lock = root / ".single-writer.lock"
+            pg.tick(root, AT + timedelta(minutes=5))
+            old = time.time() - 2 * 86400
+            os.utime(lock, (old, old))
+            pg.tick(root, AT + timedelta(hours=1, minutes=5))
+            self.assertLess(time.time() - lock.stat().st_mtime, 60)
+
+    def test_a_tick_after_the_window_leaves_the_lock_alone(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "new"
+            pg.init_run(root, AT)
+            pg.tick(root, AT + timedelta(minutes=5))
+            lock = root / ".single-writer.lock"
+            old = time.time() - 2 * 86400
+            os.utime(lock, (old, old))
+            with contextlib.suppress(pg.Hold):
+                pg.tick(root, AT + timedelta(hours=60))
+            self.assertEqual(lock.stat().st_mtime, old)
 
 
 class ClockStepTests(unittest.TestCase):

@@ -699,7 +699,7 @@ def _single_writer(root: Path):
         except OSError:
             raise Hold("ANOTHER_WORKER_OWNS_THIS_RUN") from None
         try:
-            yield
+            yield fd
         finally:
             with contextlib.suppress(OSError):
                 if os.name == "nt":
@@ -709,6 +709,24 @@ def _single_writer(root: Path):
                     fcntl.flock(fd, fcntl.LOCK_UN)
     finally:
         os.close(fd)
+
+
+def _mark_writer(fd: int) -> None:
+    """Make the lock file's mtime say when a writer last held it in the window.
+
+    flock never changes it, so an age-based stale-lock scan (forever-home's
+    prod probe flags any *.lock unchanged for 24 h) would report a healthy run
+    as abandoned. Evidence only: a failure here never stops a tick.
+    """
+    with contextlib.suppress(OSError):
+        if os.utime in os.supports_fd:
+            os.utime(fd)
+        else:
+            # Windows: utime by path needs exclusive access to the open file,
+            # so rewrite the byte this handle already locks.
+            os.lseek(fd, 0, os.SEEK_SET)
+            os.write(fd, b"\0")
+            os.lseek(fd, 0, os.SEEK_SET)
 
 
 def _adopt_uncommitted_hour(root: Path, state: dict, now: datetime) -> tuple:
@@ -800,12 +818,13 @@ def tick(root: Path, now: datetime, *, clock=None) -> dict:
         == digest(REGISTRY.read_bytes()),
         "RUN_COPY_SOURCE_DRIFT",
     )
-    with _single_writer(root):
+    with _single_writer(root) as lock_fd:
         state = _read_session(root / "state.json")
         start = utc(state["started_at_utc"])
         deadline = utc(state["expires_at_utc"])
         # Nothing on disk changes outside the window, not even a roll-forward.
         require(start <= current < deadline, "OUTSIDE_54H_WINDOW")
+        _mark_writer(lock_fd)
         temp = root / "state.json.temporary"
         if temp.exists():
             # Left by an earlier call that died mid-save; state.json is the
