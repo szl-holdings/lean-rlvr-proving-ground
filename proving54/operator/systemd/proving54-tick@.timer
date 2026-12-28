@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+# (c) 2026 Lutar, Stephen P. - SZL Holdings - ORCID 0009-0001-0110-4173
+#
+# Six firings an hour: one records the hour, the rest read it back. Hours
+# start at :05:32 in every window so far, so no firing sits on an edge.
+[Unit]
+Description=proving54 firing every 10 minutes (%i)
+
+[Timer]
+OnCalendar=*:00/10
+AccuracySec=1s
+# A firing missed while the host was down runs as soon as it is back.
+Persistent=true
+
+[Install]
+WantedBy=timers.target
