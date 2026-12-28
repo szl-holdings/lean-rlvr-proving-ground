@@ -12,6 +12,9 @@ Type=oneshot
 ExecStart=/usr/bin/python3 -I -B -X utf8 %h/%i/src/proving54/operator/tick54.py --expected-head-file %h/%i/expected-head
 # Same bound as the Windows task; a killed tick is recovered by the engine.
 TimeoutStartSec=10min
+# SKIP_BEFORE_WINDOW (4) is the expected wait before hour zero, not a fault;
+# every other refusal still shows the unit as failed.
+SuccessExitStatus=4
 Nice=10
 UMask=0077
 NoNewPrivileges=yes

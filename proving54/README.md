@@ -292,7 +292,9 @@ systemd user units in `proving54/operator/systemd/` fire it every 10 minutes;
 with hours starting at :05:32, as in every window so far, no firing comes
 within 4 minutes of an hour edge (a test checks the pinned manifest). `Persistent=true`
 runs a firing missed while the host was down as soon as it is back, and with
-lingering enabled the user manager runs without a login. Both runners start
+lingering enabled the user manager runs without a login. Before hour zero
+each firing exits 4 (`SKIP_BEFORE_WINDOW`), which the service counts as
+success; every other refusal leaves the unit failed. Both runners start
 their record before measuring anything, write `RUNNER_EXCEPTION` (exit 17)
 instead of stopping silently, and flush each ledger line to disk, exiting 18
 if they cannot. The Linux runner also records each firing's NTP state, boot

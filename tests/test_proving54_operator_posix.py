@@ -554,6 +554,8 @@ class ParityAndUnitTests(unittest.TestCase):
             self.assertIn("SPDX-License-Identifier: Apache-2.0", unit)
         self.assertIn("Type=oneshot", service)
         self.assertIn("TimeoutStartSec=10min", service)
+        # Only the expected pre-window wait counts as success; every other refusal stays visible.
+        self.assertIn("\nSuccessExitStatus=4\n", service)
         self.assertRegex(service, r"ExecStart=/usr/bin/python3 -I -B -X utf8 %h/%i/src/proving54/operator/"
                                   r"tick54\.py --expected-head-file %h/%i/expected-head\n")
         for line in ("OnCalendar=*:00/10", "AccuracySec=1s", "Persistent=true", "WantedBy=timers.target"):
