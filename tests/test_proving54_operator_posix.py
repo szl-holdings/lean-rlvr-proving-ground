@@ -390,8 +390,10 @@ class GuardAndSourceTests(unittest.TestCase):
 
     def test_an_unreadable_window_is_refused(self):
         good = json.loads((ROOT / "proving54" / "manifest.json").read_text(encoding="utf-8"))
-        short = dict(good, window=dict(good["window"], end_utc="2026-11-21T22:05:32Z"))
-        naive = dict(good, window=dict(good["window"], start_utc="2026-11-19T17:05:32"))
+        # Derived from the pinned window, so moving the clock keeps each case meaning what it says.
+        start = tick54._moment(good["window"]["start_utc"])
+        short = dict(good, window=dict(good["window"], end_utc=(start + timedelta(hours=53)).strftime("%Y-%m-%dT%H:%M:%SZ")))
+        naive = dict(good, window=dict(good["window"], start_utc=start.strftime("%Y-%m-%dT%H:%M:%S")))
         for name, text in (("53h", json.dumps(short)), ("naive", json.dumps(naive)),
                            ("not_json", "{"), ("duplicate", '{"window": {}, "window": {}}')):
             with self.subTest(case=name), tempfile.TemporaryDirectory() as temp:
