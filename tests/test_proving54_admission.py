@@ -139,9 +139,10 @@ class ManifestAndPhysics(unittest.TestCase):
         with self.assertRaises(pg.Hold):
             pg.validate(m)
 
-    def test_unrun_earlier_window_clocks_cannot_be_readmitted(self):
+    def test_earlier_window_clocks_cannot_be_readmitted(self):
         for start,end in (("2026-11-18T05:05:32Z","2026-11-20T11:05:32Z"),
-                          ("2026-11-19T10:05:32Z","2026-11-21T16:05:32Z")):
+                          ("2026-11-19T10:05:32Z","2026-11-21T16:05:32Z"),
+                          ("2026-11-19T17:05:32Z","2026-11-21T23:05:32Z")):
             m=fixture()
             m["window"]["start_utc"]=start
             m["window"]["end_utc"]=end

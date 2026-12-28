@@ -1,6 +1,6 @@
 # SZL 54-Hour Five-Role Proving Ground — Source and Admission
 
-**Research clock (window 3, ended BLOCKED at 39 of 54):** 2026-11-19T17:05:32Z → 2026-11-21T23:05:32Z.
+**Research clock (window 4):** 2026-12-29T17:05:32Z → 2026-12-31T23:05:32Z.
 **SOURCE/HARD-GATE STARTED; GPU TRAINING NOT ADMITTED.**
 
 | Window | Source clock (UTC) | Status |
@@ -8,6 +8,7 @@
 | 1 | 2026-11-18T05:05:32Z → 2026-11-20T11:05:32Z | **BLOCKED.** No run was initialized during its hour zero, so 0 of 54 hourly receipts exist. It was not backfilled, replayed or restarted on a shifted clock. Its manifest stays in history at `23c9478`. |
 | 2 | 2026-11-19T10:05:32Z → 2026-11-21T16:05:32Z | **BLOCKED.** Merged and scheduled, but both hour-zero firings ran from a cloud session whose laptop commands waited for an approval prompt that no one answered, so no run was initialized. 0 of 54 receipts; not backfilled or replayed. Its manifest stays in history at `a76fe16`. |
 | 3 | 2026-11-19T17:05:32Z → 2026-11-21T23:05:32Z | **BLOCKED at 39 of 54.** The scheduled laptop task initialized the run inside hour zero (2026-11-19T17:20:01Z) from the reviewed checkout `1fb6bf9` and recorded hours 0–38; hour 38's receipt is stamped 2026-11-21T07:20:05Z. The laptop then went down before its 07:50Z firing: neither its System nor its Application log has an entry until the next boot at 2026-11-22T21:51:34Z, which logged the previous shutdown as unexpected (EventLog 6008, Kernel-Power 41, no bugcheck, no power-button press; cause UNKNOWN). The window had closed by then. Hours 39–53 do not exist; nothing was backfilled, replayed or restarted on a shifted clock. Its manifest stays in history at `1fb6bf9`. |
+| 4 | 2026-12-29T17:05:32Z → 2026-12-31T23:05:32Z | **HOLD_SOURCE_PROPOSAL.** A run may start only during hour zero, `[start, start + 1h)`. Hourly ticks come from the Linux runner's systemd user timer on one always-on host, not from the laptop or a cloud session. Until hour zero is initialized this window has 0 of 54 receipts. |
 
 Window 1 is recorded here, not erased. At `23c9478` the CLI's `init`
 accepted any time and opened a fresh 54-hour session from that moment,
