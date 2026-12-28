@@ -46,10 +46,11 @@ EXPECTED_PHASES = (
     ("SKILLS", 24, 48),
     ("PROOF", 48, 54),
 )
-# Window 3. Windows 1 (2026-11-18T05:05:32Z) and 2 (2026-11-19T10:05:32Z) were
-# never initialized in their hour zero and stay BLOCKED; see proving54/README.md.
+# Window 4. Windows 1 (2026-11-18T05:05:32Z) and 2 (2026-11-19T10:05:32Z) were
+# never initialized in their hour zero, and window 3 (2026-11-19T17:05:32Z) ended
+# at 39 of 54; all three stay BLOCKED; see proving54/README.md.
 # Moving this clock is a reviewed source change, never a runtime option.
-START = datetime(2026, 11, 19, 17, 5, 32, tzinfo=timezone.utc)
+START = datetime(2026, 12, 29, 17, 5, 32, tzinfo=timezone.utc)
 MAX_INPUT_BYTES = 100_000
 
 
