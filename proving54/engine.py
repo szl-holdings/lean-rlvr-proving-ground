@@ -12,6 +12,7 @@ GPU/Salad jobs remain subject to separate Forge launch and budget admission.
 
 from __future__ import annotations
 import contextlib
+import errno
 from datetime import datetime, timedelta, timezone
 from fractions import Fraction
 from hashlib import sha256
@@ -511,11 +512,15 @@ def init_run(output_dir: Path, now: datetime) -> dict:
             "receipt_signature": "NOT_PRESENT",
             "state": "LOCAL_REVIEW_WINDOW_STARTED",
         }
-        (staging / "source_registry.json").write_bytes(REGISTRY.read_bytes())
-        (staging / "bootstrap.json").write_bytes(packed(first))
-        (staging / "state.json").write_bytes(packed(state))
+        _write_new(staging / "source_registry.json", REGISTRY.read_bytes())
+        _write_new(staging / "bootstrap.json", packed(first))
+        _write_new(staging / "state.json", packed(state))
         (staging / "hours").mkdir()
+        # No later init may replace a run folder, so one that survives a power
+        # loss with unflushed files would hold a torn state.json for good.
+        _fsync_dir(staging)
         _replace_with_retry(staging, output_dir, give_up=output_dir.exists)
+        _fsync_dir(output_dir.parent)
         return first
     finally:
         if staging.exists():
@@ -573,6 +578,36 @@ def _read_events(root: Path, state: dict) -> list:
     return _verify_chain(files, state["chain_head_sha256"])
 
 
+def _write_new(path: Path, bytestring: bytes) -> None:
+    """Create `path` exclusively; its bytes are durable when this returns."""
+    with path.open("xb") as stream:
+        stream.write(bytestring)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def _fsync_dir(path: Path) -> None:
+    """Make a create or rename inside `path` survive power loss.
+
+    POSIX promises that only once the directory itself is flushed; ext4 and
+    XFS order their journals, other filesystems need not. Windows cannot open
+    a directory for fsync, and NTFS journals the change, so it is skipped.
+    Some filesystems (CIFS, some FUSE mounts) refuse fsync on a directory with
+    EINVAL or EBADF; like PostgreSQL's fsync_fname_ext, that counts as
+    unsupported, not failed. Any other error still raises.
+    """
+    if os.name == "nt":
+        return
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        os.fsync(fd)
+    except OSError as exc:
+        if exc.errno not in (errno.EINVAL, errno.EBADF):
+            raise
+    finally:
+        os.close(fd)
+
+
 def _atomic_write(path: Path, bytestring: bytes) -> None:
     temp = path.with_name(path.name + ".temporary")
     require(not temp.exists(), "ATOMIC_WRITE_CONFLICT")
@@ -586,6 +621,9 @@ def _atomic_write(path: Path, bytestring: bytes) -> None:
         with contextlib.suppress(OSError):
             temp.unlink()
         raise
+    # The new name is visible but not yet durable. If this flush fails the
+    # caller holds as not committed; a readback shows the hour counted.
+    _fsync_dir(path.parent)
 
 
 def _quarantine(root: Path, path: Path, raw: bytes) -> Path:
@@ -593,7 +631,12 @@ def _quarantine(root: Path, path: Path, raw: bytes) -> Path:
     folder = root / "quarantine"
     folder.mkdir(exist_ok=True)
     target = folder / f"{path.name}.{digest(raw)[:16]}"
-    os.replace(path, target)
+    # A same-slot retry can only go on once this move is done.
+    _replace_with_retry(path, target)
+    # Kept evidence must outlast a power loss too: the folder holds the new
+    # name and the run directory holds the folder.
+    _fsync_dir(folder)
+    _fsync_dir(root)
     return target
 
 
@@ -656,7 +699,7 @@ def _single_writer(root: Path):
         except OSError:
             raise Hold("ANOTHER_WORKER_OWNS_THIS_RUN") from None
         try:
-            yield
+            yield fd
         finally:
             with contextlib.suppress(OSError):
                 if os.name == "nt":
@@ -666,6 +709,24 @@ def _single_writer(root: Path):
                     fcntl.flock(fd, fcntl.LOCK_UN)
     finally:
         os.close(fd)
+
+
+def _mark_writer(fd: int) -> None:
+    """Make the lock file's mtime say when a writer last held it in the window.
+
+    flock never changes it, so an age-based stale-lock scan (forever-home's
+    prod probe flags any *.lock unchanged for 24 h) would report a healthy run
+    as abandoned. Evidence only: a failure here never stops a tick.
+    """
+    with contextlib.suppress(OSError):
+        if os.utime in os.supports_fd:
+            os.utime(fd)
+        else:
+            # Windows: utime by path needs exclusive access to the open file,
+            # so rewrite the byte this handle already locks.
+            os.lseek(fd, 0, os.SEEK_SET)
+            os.write(fd, b"\0")
+            os.lseek(fd, 0, os.SEEK_SET)
 
 
 def _adopt_uncommitted_hour(root: Path, state: dict, now: datetime) -> tuple:
@@ -742,8 +803,11 @@ def _adopt_uncommitted_hour(root: Path, state: dict, now: datetime) -> tuple:
     return state, "ADOPTED"
 
 
-def tick(root: Path, now: datetime) -> dict:
-    """Exactly one hourly local CPU step, with an exclusive single writer."""
+def tick(root: Path, now: datetime, *, clock=None) -> dict:
+    """Exactly one hourly local CPU step, with an exclusive single writer.
+
+    `clock`, when given, is read again just before the receipt is written.
+    """
     root = Path(root)
     current = utc(now)
     require(
@@ -754,12 +818,13 @@ def tick(root: Path, now: datetime) -> dict:
         == digest(REGISTRY.read_bytes()),
         "RUN_COPY_SOURCE_DRIFT",
     )
-    with _single_writer(root):
+    with _single_writer(root) as lock_fd:
         state = _read_session(root / "state.json")
         start = utc(state["started_at_utc"])
         deadline = utc(state["expires_at_utc"])
         # Nothing on disk changes outside the window, not even a roll-forward.
         require(start <= current < deadline, "OUTSIDE_54H_WINDOW")
+        _mark_writer(lock_fd)
         temp = root / "state.json.temporary"
         if temp.exists():
             # Left by an earlier call that died mid-save; state.json is the
@@ -771,24 +836,33 @@ def tick(root: Path, now: datetime) -> dict:
             slot = int((current - start).total_seconds() // 3600)
             require(0 <= slot < 54, "HOUR_OUTSIDE_WINDOW")
             require(slot == state["hours_completed"], "SKIPPED_OR_DUPLICATE_HOUR")
+            ev = episode(slot, state["toy_cpu_policy_weights"])
+            data = packed(_hour_record(slot, current, state, ev))
+            if clock is not None:
+                # The receipt carries this call's start time; a call that
+                # stalled past its hour (a held file, a slow disk) must not
+                # file it in a later one.
+                later = utc(clock())
+                require(
+                    int((later - start).total_seconds() // 3600) == slot,
+                    "SLOT_CHANGED_BEFORE_WRITE",
+                )
         except Hold as exc:
             if recovery == "ADOPTED":
                 # The adopted hour stays committed even though this call holds.
                 exc.adopted_hour = state["last_hour"]
             raise
-        ev = episode(slot, state["toy_cpu_policy_weights"])
-        data = packed(_hour_record(slot, current, state, ev))
         path = root / "hours" / f"hour-{slot:02d}.json"
-        with path.open("xb") as f:
-            f.write(data)
-            f.flush()
-            os.fsync(f.fileno())
+        _write_new(path, data)
         state["chain_head_sha256"] = digest(data)
         state["hours_completed"] = slot + 1
         state["last_hour"] = slot
         state["phase"] = ev["phase"]
         state["toy_cpu_policy_weights"] = ev["next_toy_cpu_policy_weights"]
         try:
+            # state.json must never name a receipt whose directory entry could
+            # still vanish in a power loss.
+            _fsync_dir(path.parent)
             _atomic_write(root / "state.json", packed(state))
         except OSError:
             # The receipt is on disk; the next tick adopts it if it is valid.

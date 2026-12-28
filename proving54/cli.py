@@ -41,7 +41,7 @@ def main(argv=None) -> int:
         elif args.action == "init":
             out = engine.init_run(args.run, now)
         elif args.action == "tick":
-            out = engine.tick(args.run, now)
+            out = engine.tick(args.run, now, clock=lambda: datetime.now(timezone.utc))
         else:
             out = engine.status(args.run, now)
     except (engine.Hold, OSError, ValueError) as e:

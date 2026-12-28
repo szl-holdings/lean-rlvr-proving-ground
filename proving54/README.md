@@ -1,13 +1,13 @@
 # SZL 54-Hour Five-Role Proving Ground — Source and Admission
 
-**Research clock (window 3):** 2026-11-19T17:05:32Z → 2026-11-21T23:05:32Z.
+**Research clock (window 3, ended BLOCKED at 39 of 54):** 2026-11-19T17:05:32Z → 2026-11-21T23:05:32Z.
 **SOURCE/HARD-GATE STARTED; GPU TRAINING NOT ADMITTED.**
 
 | Window | Source clock (UTC) | Status |
 |---|---|---|
 | 1 | 2026-11-18T05:05:32Z → 2026-11-20T11:05:32Z | **BLOCKED.** No run was initialized during its hour zero, so 0 of 54 hourly receipts exist. It was not backfilled, replayed or restarted on a shifted clock. Its manifest stays in history at `23c9478`. |
 | 2 | 2026-11-19T10:05:32Z → 2026-11-21T16:05:32Z | **BLOCKED.** Merged and scheduled, but both hour-zero firings ran from a cloud session whose laptop commands waited for an approval prompt that no one answered, so no run was initialized. 0 of 54 receipts; not backfilled or replayed. Its manifest stays in history at `a76fe16`. |
-| 3 | 2026-11-19T17:05:32Z → 2026-11-21T23:05:32Z | **HOLD_SOURCE_PROPOSAL.** A run may start only during hour zero, `[start, start + 1h)`. Hourly ticks come from a scheduled task on the operator laptop, not from a cloud session. |
+| 3 | 2026-11-19T17:05:32Z → 2026-11-21T23:05:32Z | **BLOCKED at 39 of 54.** The scheduled laptop task initialized the run inside hour zero (2026-11-19T17:20:01Z) from the reviewed checkout `1fb6bf9` and recorded hours 0–38; hour 38's receipt is stamped 2026-11-21T07:20:05Z. The laptop then went down before its 07:50Z firing: neither its System nor its Application log has an entry until the next boot at 2026-11-22T21:51:34Z, which logged the previous shutdown as unexpected (EventLog 6008, Kernel-Power 41, no bugcheck, no power-button press; cause UNKNOWN). The window had closed by then. Hours 39–53 do not exist; nothing was backfilled, replayed or restarted on a shifted clock. Its manifest stays in history at `1fb6bf9`. |
 
 Window 1 is recorded here, not erased. At `23c9478` the CLI's `init`
 accepted any time and opened a fresh 54-hour session from that moment,
@@ -162,7 +162,11 @@ not filled in later; that rests on operator procedure.
 
 The single-writer lock is an OS lock (`msvcrt.locking` on Windows,
 `fcntl.flock` elsewhere) on a file that is never deleted, so a worker that
-dies releases it. A tick writes its hour file before it saves `state.json`;
+dies releases it. Each tick inside the window also sets that file's
+modification time, so its age says when a writer last held it: an age-based
+scan such as forever-home's prod probe, which reports any `*.lock` unchanged
+for 24 hours as abandoned work, sees a live run as live, and a finished one
+ages normally. A tick writes its hour file before it saves `state.json`;
 if that save fails (`HOUR_WRITTEN_STATE_NOT_COMMITTED`) or the process dies,
 the next tick inside the window adopts the uncounted hour file only when it
 is exactly the next link, written inside its own slot, for this source, and
@@ -173,7 +177,30 @@ never deleted; committed state is untouched, so the same call can still
 record its own open slot. Hour files must be named exactly `hour-NN.json`:
 a copy such as `hour-01 - Copy.json` holds with `NONCANONICAL_HOUR_FILE`
 and nothing is moved. Renames retry for a few seconds on Windows sharing
-violations, including the `init` rename of its staging folder.
+violations, including the `init` rename of its staging folder and every move
+into `quarantine/`.
+
+Every file the run depends on is fsynced before anything names it, and on
+POSIX each create or rename is followed by an fsync of its directory, because
+only that makes a new name survive a power loss. This is the pattern of
+PostgreSQL's `durable_rename()` (`src/backend/storage/file/fd.c` at `38938db`),
+LevelDB's `SyncDirIfManifest()` (`util/env_posix.cc` at `2946558`) and SQLite's
+`UNIXFILE_DIRSYNC` (`src/os_unix.c` at `ed87e3c`); Pillai et al., *All File
+Systems Are Not Created Equal* (OSDI 2014), show how often widely used
+applications get such flush and ordering steps wrong. So `init` flushes its three staged files and the
+staging folder before the rename and the parent folder after it, a tick
+flushes `hours/` before `state.json` names the new receipt, and a quarantine
+move flushes `quarantine/` and the run folder. A failed directory flush holds
+as `HOUR_WRITTEN_STATE_NOT_COMMITTED`, and the next tick adopts the receipt.
+A filesystem that refuses to flush a directory at all (`EINVAL` or `EBADF`, as on
+some network and FUSE mounts) is treated as PostgreSQL's `fsync_fname_ext`
+treats it: the directory flush is skipped, not failed.
+Python cannot open a directory for fsync on Windows; there the engine relies
+on NTFS metadata journaling (MODELED, not tested by cutting power), and a
+lost final rename is adopted as above. A receipt carries its call's start
+time, so the CLI reads the clock again just before writing one: if the hour
+changed while the call ran (a held file, a slow disk), it holds with
+`SLOT_CHANGED_BEFORE_WRITE` and writes nothing.
 
 Adoption is bounded further. The file must be byte-for-byte the receipt `tick`
 would have written for that hour (everything but `at_utc` is recomputed from
@@ -192,7 +219,8 @@ who can write the run directory looks the same as an interrupted tick's own.
 Each receipt
 includes source/previous hashes and exact named tasks, but an unsigned
 SHA-256 chain is **not proof of author identity**. Success in its
-84 regression tests (17 admission, 67 local CPU), which CI runs on Linux and Windows, does not grant
+140 regression tests (17 admission, 87 local CPU, 33 Linux runner, 3 Windows
+runner), which CI runs on Linux and Windows, does not grant
 model deployment authority.
 
 The private hourly steward scheduled outside GitHub may invoke this
@@ -257,6 +285,45 @@ before the window is refused; and after the window the runner only reads
 the result (`WINDOW_ENDED` for 54 of 54 hours, else `WINDOW_ENDED_INCOMPLETE`). Scheduling
 alone does not prove execution: only the hour files count. No scheduler can
 bypass any existing trainer, budget, GPU, publisher or service-control gate.
+Window 3 ended at 39 of 54 hours because that one laptop went down (see the
+table); 10 of its 80 firings had also been skipped by the runner's own guard,
+all for commit headroom under 2 GB. The same laptop's System log records three
+more unexpected shutdowns between 2026-12-24 and 2026-12-26.
+
+`proving54/operator/tick54.py` is the same runner for an always-on Linux
+host: standard library only, with the same checks, results and exit codes. The
+systemd user units in `proving54/operator/systemd/` fire it every 10 minutes;
+with hours starting at :05:32, as in every window so far, no firing comes
+within 4 minutes of an hour edge (a test checks the pinned manifest). `Persistent=true`
+runs a firing missed while the host was down as soon as it is back, and with
+lingering enabled the user manager runs without a login. Before hour zero
+each firing exits 4 (`SKIP_BEFORE_WINDOW`), which the service counts as
+success; every other refusal leaves the unit failed. Both runners start
+their record before measuring anything, write `RUNNER_EXCEPTION` (exit 17)
+instead of stopping silently, and flush each ledger line to disk, exiting 18
+if they cannot. The Linux runner also records each firing's NTP state, boot
+id and wall-minus-boot offset, so a reboot or a clock step between two lines
+shows; a fault while reading that evidence is recorded, not fatal. It
+refuses to `init` on a clock NTP has not synchronized
+(`SKIP_CLOCK_UNSYNCED`, exit 19); later hours still tick and record the state,
+so a network outage alone cannot end a run whose clock is right. Exactly one
+host and one scheduler run a window: never the laptop task and a Linux timer
+for the same window. Installing on a host and choosing a window 4 START are
+separate, approved steps; with the reviewed commit checked out detached:
+
+    base=~/proving54-window4
+    git clone https://github.com/szl-holdings/lean-rlvr-proving-ground "$base/src"
+    git -C "$base/src" checkout --detach <reviewed commit>
+    git -C "$base/src" rev-parse HEAD > "$base/expected-head"
+    python3 -I -B "$base/src/proving54/operator/tick54.py" --expected-head-file "$base/expected-head" --check
+    mkdir -p ~/.config/systemd/user
+    cp "$base"/src/proving54/operator/systemd/proving54-tick@.* ~/.config/systemd/user/
+    systemctl --user daemon-reload
+    systemctl --user enable --now proving54-tick@proving54-window4.timer
+
+After a `STOP` result, `systemctl --user disable --now
+proving54-tick@proving54-window4.timer` ends the firings; the ledger and run
+folder stay.
 
 **Current result: source policy and arithmetic proof staging; physical
 five-node mesh, actual 54-hour GPU training, solved grand challenges,
