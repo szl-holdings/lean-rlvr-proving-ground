@@ -5,8 +5,10 @@
 # reviewed checkout at <Base>\src\proving54\operator\tick54.ps1 and writes only
 # <Base>\run (through cli.py) and <Base>\tick-ledger.jsonl. One call does at most
 # one `init` (hour zero only) and at most one `tick`, then a `status` readback,
-# and appends one JSON line to the ledger. No loops, deletes, network, GPU work
-# or settings changes. The window comes from the pinned manifest, not from here.
+# and appends one JSON line to the ledger, flushed to disk. No loops, deletes,
+# network, GPU work or settings changes. The window comes from the pinned
+# manifest, not from here. Any unexpected error still leaves one ledger line:
+# RUNNER_EXCEPTION (exit 17); a ledger that cannot be written exits 18.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
@@ -34,10 +36,29 @@ $Retryable = @('ANOTHER_WORKER_OWNS_THIS_RUN', 'HOUR_WRITTEN_STATE_NOT_COMMITTED
     'ADOPTED_HOUR_NOT_COMMITTED', 'PermissionError', 'OSError', 'FileExistsError',
     'BlockingIOError', 'TimeoutError', 'InterruptedError')
 
+function Add-LedgerLine([string]$Line) {
+    # WriteThrough and Flush($true): the line is on disk when this returns.
+    $bytes = $Utf8.GetBytes($Line + "`n")
+    $stream = New-Object System.IO.FileStream($Ledger, [System.IO.FileMode]::Append,
+        [System.IO.FileAccess]::Write, [System.IO.FileShare]::Read, 4096,
+        [System.IO.FileOptions]::WriteThrough)
+    try {
+        $stream.Write($bytes, 0, $bytes.Length)
+        $stream.Flush($true)
+    } finally {
+        $stream.Dispose()
+    }
+}
+
 function Out-Record($Record) {
     $line = $Record | ConvertTo-Json -Compress -Depth 8
-    [System.IO.File]::AppendAllText($Ledger, $line + "`n", $Utf8)
     Write-Output $line
+    try { Add-LedgerLine $line }
+    catch {
+        $why = [ordered]@{ result = 'LEDGER_WRITE_FAILED'; error = [string]$_.Exception.Message }
+        [Console]::Error.WriteLine(($why | ConvertTo-Json -Compress))
+        exit 18
+    }
 }
 
 function Invoke-Native([string]$Exe, [string[]]$Argv) {
@@ -88,22 +109,15 @@ function Invoke-Cli([string]$Action) {
     return Invoke-Native $Python @('-I', '-B', '-X', 'utf8', $Cli, $Action, '--run', $Run)
 }
 
-$now  = [DateTimeOffset]::UtcNow
-$disk = Get-PSDrive -Name C
-$os   = Get-CimInstance -ClassName Win32_OperatingSystem
-$freeGb  = [math]::Round($disk.Free / 1GB, 2)
-$usedGb  = [math]::Round(($os.TotalVirtualMemorySize - $os.FreeVirtualMemory) / 1MB, 2)
-$limitGb = [math]::Round($os.TotalVirtualMemorySize / 1MB, 2)
-$ramGb   = [math]::Round($os.FreePhysicalMemory / 1MB, 2)
-
+$now = [DateTimeOffset]::UtcNow
 $rec = [ordered]@{
-    schema        = 'szl.proving54-operator-tick/v2'
+    schema        = 'szl.proving54-operator-tick/v3'
     utc           = $now.ToString($IsoFmt, $Inv)
     window_start  = $null
     window_end    = $null
     slot          = $null
     slot_after    = $null
-    guard         = [ordered]@{ c_free_gb = $freeGb; ram_avail_gb = $ramGb; commit_used_gb = $usedGb; commit_limit_gb = $limitGb }
+    guard         = $null
     expected_head = $ExpectedHead
     python        = $null
     head          = $null
@@ -115,8 +129,24 @@ $rec = [ordered]@{
     status        = $null
     result        = $null
     next          = $null
+    error         = $null
     signed        = $false
 }
+
+# A trap covers its whole scope: a missing program, an unreadable file or a
+# WMI failure anywhere below still leaves one line and a code a person sees.
+trap {
+    $rec.error = [ordered]@{ type = $_.Exception.GetType().Name; message = [string]$_.Exception.Message; result_before = $rec.result }
+    $rec.result = 'RUNNER_EXCEPTION'; $rec.next = 'NEEDS_OPERATOR'; Out-Record $rec; exit 17
+}
+
+$disk = Get-PSDrive -Name C
+$os   = Get-CimInstance -ClassName Win32_OperatingSystem
+$freeGb  = [math]::Round($disk.Free / 1GB, 2)
+$usedGb  = [math]::Round(($os.TotalVirtualMemorySize - $os.FreeVirtualMemory) / 1MB, 2)
+$limitGb = [math]::Round($os.TotalVirtualMemorySize / 1MB, 2)
+$ramGb   = [math]::Round($os.FreePhysicalMemory / 1MB, 2)
+$rec.guard = [ordered]@{ c_free_gb = $freeGb; ram_avail_gb = $ramGb; commit_used_gb = $usedGb; commit_limit_gb = $limitGb }
 
 if ($freeGb -lt 15 -or ($limitGb - $usedGb) -lt 2) {
     $rec.result = 'SKIP_GUARD'; $rec.next = 'RETRY_THIS_HOUR'; Out-Record $rec; exit 3
